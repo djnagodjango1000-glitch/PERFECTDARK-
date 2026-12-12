@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手動ダウンロード管理 | PD 1.30</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f8;color:#192e44;font:14px/1.6 "Yu Gothic UI",Meiryo,sans-serif}
+.wrap{max-width:1080px;margin:auto;padding:0 18px}
+.bar{background:#142d45;color:white;padding:12px 0}
+.bar b{font-size:17px}.bar span{font-size:12px;color:#b9dbea;margin-left:12px}
+.right{float:right}
+.box{background:white;border:1px solid #d4dde6;border-radius:8px;margin:14px 0;padding:14px 18px}
+h2{font-size:16px;margin:0 0 8px}
+p{margin:5px 0}
+input,button,textarea{font:inherit;padding:5px 9px;border:1px solid #b2c1d0;border-radius:5px;background:white;color:#15395c;vertical-align:middle}
+button{cursor:pointer;font-weight:bold;white-space:nowrap}
+button:hover{background:#e4f4f6}
+.primary{background:#086861;border-color:#086861;color:white}.primary:hover{background:#04534d}
+button:disabled{background:#edf1f5;color:#647789;border-color:#d6dce6;cursor:default}
+label{display:inline-block;margin:4px 14px 5px 0}
+label input{width:76px;margin-left:6px}
+small,.muted{color:#52667a;font-size:13px}
+#remaining,#count{color:#086861;font-weight:bold}
+#next{font-weight:bold;font-size:16px;word-break:break-all}
+#hash{font:13px/1.6 Consolas,monospace;word-break:break-all}
+#limit,#result{color:#984212;font-weight:bold}
+textarea{white-space:pre;width:100%;height:66px;resize:vertical;display:block;margin:9px 0}
+#filter{width:48%}
+table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:10px;text-align:left}
+th,td{padding:7px 6px;border-bottom:1px solid #e4eaf0}
+th{background:#f0f4f8;font-size:13px}
+td{word-break:break-all}td small{display:block;font:12px/1.6 Consolas,monospace}
+.selected{background:#e7f7f2}
+#pages{text-align:center;margin-top:12px}
+#pages span{margin:0 14px}
+#docs iframe{border:0;height:85vh;background:white}
+#docs .index{width:24%}#docs .main{width:76%}
+@media(max-width:660px){.wrap{padding:0 6px}.box{padding:10px}.bar span{display:block;margin:0}button{padding:5px 6px}td{font-size:12px} #filter{width:100%;margin-bottom:6px}}
+</style>
+</head><body>
+<div class="bar"><div class="wrap">
+<button id="help" class="right" style="display:none">標準ヘルプ</button>
+<b>手動ダウンロード管理</b><span id="mode">PD 1.30 用</span>
+</div></div>
+<div id="docs" style="display:none"></div>
+<div class="wrap" id="panel">
+<noscript>JavaScript が必要です。</noscript>
+<div class="box">
+<h2>次に登録するファイル</h2>
+<div id="next"></div><div id="hash"></div>
+<p id="limit" role="status"></p>
+<button id="send" class="primary" disabled>PD に登録を依頼</button>
+<button id="lookup" disabled>PD でサイズ確認</button>
+<button id="edit" disabled>サイズ入力</button>
+<button id="release" style="display:none">完了を確認</button>
+<button id="retry" style="display:none">未登録に戻す</button>
+<p id="result" role="status"></p>
+<small>PD で完了または未登録を確認するまで、次の依頼を保留します。本体の帯域配分は変わりません。</small>
+</div>
+<div class="box">
+<h2>手動登録の容量管理</h2>
+<label>PD の Unity 設定<input id="unity" value="40" inputmode="numeric"> GiB</label>
+<label>手動登録の上限<input id="budget" value="20" inputmode="decimal"> GiB</label>
+<label>既に登録中<input id="used" value="0" inputmode="decimal"> GiB</label>
+<p id="remaining"></p>
+<small>上限と Unity 設定の半分のうち、小さい方から登録中の量を引いた目安です。入力はこの画面だけに適用します。</small>
+</div>
+<div class="box">
+<h2>検索結果をまとめる　<span id="count"></span></h2>
+<label for="input">PD の検索結果で「情報をクリップボードへコピー」して貼り付けます。ID だけでも追加できます。</label>
+<textarea id="input" spellcheck="false" placeholder="1行に1件。大量の貼り付けは自動で一覧に追加します。"></textarea>
+<button id="add" class="primary">一覧に追加</button> <span id="report" role="status"></span>
+<p class="muted">「先頭へ」で登録順を変更できます。「除外」はこの一覧からだけ取り除きます。閉じると全件消えます。</p>
+<input id="filter" type="search" placeholder="名前・キーワード・ID で絞り込み" aria-label="一覧を絞り込む">
+<button id="export">一覧を選択</button>
+<span id="matches"></span>
+<table><thead><tr><th>ファイル・ID</th><th style="width:90px">サイズ</th><th style="width:140px">登録順</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="pages"><button id="prev">前へ</button><span id="page"></span><button id="more">次へ</button></div>
+</div></div>
+<script>
+(function(){
+"use strict";
+function el(id){return document.getElementById(id);}
+function show(node,yes){node.style.display=yes?"":"none";}
+function say(id,text){el(id).textContent=text;}
+function trim(s){return s.replace(/^\s+|\s+$/g,"");}
+var local=location.protocol==="http:" && location.hostname==="127.0.0.1" && window.top===window.self;
+var G=1073741824, rows=[], byID={}, page=0, perPage=60, waiting=null, busy=false, timer;
+say("mode",local?"PD 1.30 ｜ ローカル接続用":"単体表示 ｜ PD への送信は無効");
+show(el("help"),local);
+el("help").onclick=function(){
+  var open=el("docs").style.display==="none";
+  if(open && !el("docs").firstChild){
+    function frame(name,path,cls){
+      var node=document.createElement("iframe");
+      node.name=name; node.title=name; node.className=cls;
+      node.src=path; el("docs").appendChild(node);
+    }
+    frame("main","help_first.html","main");
+    frame("menu","help_menu.html","index");
+    el("docs").firstChild.style.cssFloat="right";
+  }
+  show(el("panel"),!open); show(el("docs"),open);
+  say("help",open?"登録一覧に戻る":"標準ヘルプ");
+};
+function bytes(s){
+  if(!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)$/.test(s))return null;
+  var n=Number(s.replace(/,/g,""));
+  return n>0 && n<=9007199254740991?n:null;
+}
+function parse(line){
+  var m=/(?:^|\s)([a-f0-9]{64})$/i.exec(line);
+  if(!m)return null;
+  var title=trim(line.slice(0,m.index));
+  if(/(?:^|\s)[a-f0-9]{64}(?:\s|$)/i.test(title))return null;
+  var n=/(?:^|\s)([0-9,]+|\?)$/.exec(title), size=n?bytes(n[1]):null;
+  return {id:m[1].toLowerCase(),title:n && (size || n[1]==="?")?trim(title.slice(0,n.index)):title,size:size};
+}
+function sizeText(n){
+  if(n===null)return "未確認";
+  if(n<1048576)return n.toLocaleString()+" B";
+  return n>=G?(n/G).toFixed(3)+" GiB":(n/1048576).toFixed(2)+" MiB";
+}
+function amount(id){
+  var s=trim(el(id).value);
+  return /^\d+(?:\.\d{1,9})?$/.test(s) && Number(s)<8388608?Number(s):NaN;
+}
+function capacity(){
+  var u=amount("unity"), b=amount("budget"), a=amount("used");
+  if(!(u>=40 && u%1===0 && b>0 && a>=0))return null;
+  return Math.floor(Math.min(u/2,b)*G)-Math.ceil(a*G);
+}
+function header(){
+  var left=capacity(), item=waiting||rows[0], reason="";
+  say("remaining",left===null?"Unity は40以上の整数、上限は正の数、登録中は0以上を入力してください。":
+      "追加できる目安　"+sizeText(Math.max(0,left))+(left<0?"　上限を超えています":""));
+  say("next",item?(item.title||"ID のみ")+"　"+sizeText(item.size):"検索結果を追加してください");
+  say("hash",item?item.id:"");
+  if(waiting)reason="PD で確認中です。";
+  else if(item){
+    var term=trim(el("filter").value).toLowerCase();
+    if(term && (item.title+" "+item.id).toLowerCase().indexOf(term)===-1)reason="先頭の項目は絞り込みの対象外です。登録したい項目を先頭に移してください。";
+    else if(item.size===null)reason="サイズを確認してから登録してください。";
+    else if(left===null)reason="容量設定を確認してください。";
+    else if(item.size>left)reason="空き枠が "+sizeText(item.size-left)+" 不足しています。";
+  }
+  say("limit",reason);
+  el("send").disabled=!local||!item||!!reason||busy;
+  el("lookup").disabled=!local||!item||!!waiting||busy;
+  el("edit").disabled=!item||!!waiting||busy;
+  ["release","retry"].forEach(function(id){show(el(id),!!waiting);el(id).disabled=busy;});
+  el("add").disabled=busy;
+  el("export").disabled=busy||!rows.length;
+}
+function cell(parent,tag,text){
+  var node=document.createElement(tag);
+  node.textContent=text; parent.appendChild(node); return node;
+}
+function draw(item){
+  var tr=el("rows").insertRow(-1), name=cell(tr,"td",item.title||"ID のみ");
+  cell(name,"small",item.id);
+  var size=cell(tr,"td",sizeText(item.size)), actions=cell(tr,"td","");
+  if(item.size!==null)size.title=item.size+" bytes";
+  if(item===rows[0])tr.className="selected";
+  if(item===waiting){actions.textContent="確認中";return;}
+  var first=cell(actions,"button",item===rows[0]?"先頭":"先頭へ");
+  first.disabled=item===rows[0]||busy||!!waiting;
+  first.onclick=function(){
+    rows.splice(rows.indexOf(item),1); rows.unshift(item); page=0;
+    el("filter").value="";say("result","");render();window.scrollTo(0,0);
+  };
+  actions.appendChild(document.createTextNode(" "));
+  var remove=cell(actions,"button","除外");remove.disabled=busy;
+  remove.onclick=function(){
+    rows.splice(rows.indexOf(item),1);delete byID[item.id];
+    if(!waiting)say("result","");render();
+  };
+}
+function render(){
+  header();
+  var filter=trim(el("filter").value).toLowerCase(), list=rows;
+  if(filter)list=rows.filter(function(r){return (r.title+" "+r.id).toLowerCase().indexOf(filter)!==-1;});
+  var pages=Math.max(1,Math.ceil(list.length/perPage));
+  page=Math.max(0,Math.min(page,pages-1));
+  say("rows",""); list.slice(page*perPage,(page+1)*perPage).forEach(draw);
+  say("count",rows.length+" 件");
+  say("matches",filter?list.length+" 件に一致":"");
+  say("page",(page+1)+" / "+pages);
+  el("prev").disabled=page===0;
+  el("more").disabled=page+1>=pages;
+}
+el("prev").onclick=function(){page--;render();};
+el("more").onclick=function(){page++;render();};
+el("filter").oninput=function(){header();clearTimeout(timer);timer=setTimeout(function(){page=0;render();},100);};
+["unity","budget","used"].forEach(function(id){el(id).oninput=header;});
+// Skip expensive per-line text layout on large clipboard imports.
+el("input").onpaste=function(event){
+  if(!event.clipboardData || busy)return;
+  var text=event.clipboardData.getData("text/plain");
+  if(text.length<32768 || (this.value && this.selectionEnd-this.selectionStart!==this.value.length))return;
+  event.preventDefault();
+  importLines(text);
+};
+el("add").onclick=function(){importLines(el("input").value);};
+function importLines(text){
+  var added=0,duplicates=0,invalid=0,conflicts=0, rejected=[];
+  text.split(/\r\n?|\n/).forEach(function(line){
+    line=trim(line); if(!line)return;
+    var item=parse(line);
+    if(!item){invalid++;rejected.push(line);return;}
+    var known=byID[item.id];
+    if(known){
+      duplicates++;
+      if(known===waiting)return;
+      if(!known.title)known.title=item.title;
+      if(known.size && item.size && known.size!==item.size){
+        known.size=null;known.conflict=true;conflicts++;
+      }
+      if(!known.conflict && !known.size)known.size=item.size;
+    }else{rows.push(item);byID[item.id]=item;added++;}
+  });
+  el("input").value=rejected.join("\n");
+  say("report",added+" 件追加 ／ 重複 "+duplicates+" 件"+(invalid?" ／ 読めない "+invalid+" 行は入力欄に残しました":"")+
+    (conflicts?" ／ サイズ不一致 "+conflicts+" 件は再確認が必要です":""));
+  el("filter").value="";page=0;render();
+}
+el("export").onclick=function(){
+  if(el("input").value && !confirm("入力欄を現在の一覧で置き換えますか？"))return;
+  el("input").value=rows.map(function(r){return (r.title?r.title+" ":"")+(r.size?r.size+" ":"? ")+r.id;}).join("\r\n");
+  el("input").focus(); el("input").select();
+  say("report","Ctrl+C で全件コピーできます。登録状態は含みません。");
+};
+el("edit").onclick=function(){
+  var r=rows[0], value=prompt("先頭ファイルの正確なサイズをバイト単位で入力してください。",r.size||"");
+  if(value===null)return;
+  var n=bytes(trim(value));
+  if(!n){say("result","正の整数をバイト単位で指定してください。");return;}
+  r.size=n;r.conflict=false;say("result","");render();
+};
+// Only the user-selected head ID can reach the built-in help and file-info actions.
+function request(item,send){
+  if(!local||waiting||busy||!item||item!==rows[0]||!/^([0-9a-f]{64})$/.test(item.id))return;
+  var xhr=new XMLHttpRequest(), done=false;
+  function finish(ok){
+    if(done)return;
+    done=true;busy=false;
+    if(send){
+      say("result",ok?"依頼を送信しました。PD 側で登録と進捗を確認してください。":
+        "応答を確認できません。再送前に PD の登録一覧を確認してください。");
+    }else{
+      var size=null;
+      try{
+        var xml=ok && xhr.responseXML;
+        if(ok && !xml && xhr.responseText)xml=new DOMParser().parseFromString(xhr.responseText,"application/xml");
+        var info=xml && xml.getElementsByTagName("kashin")[0].getElementsByTagName("identification")[0];
+        var fields=info && Array.prototype.filter.call(info.childNodes,function(n){return n.nodeType===1;});
+        if(fields && fields.length>=3 && trim(fields[0].textContent).toLowerCase()===item.id)
+          size=bytes(trim(fields[2].textContent));
+      }catch(ignore){}
+      if(size){
+        item.size=size;item.conflict=false;say("result","PD から取得したサイズ　"+size+" bytes");
+      }else say("result","ファイル情報を取得できません。PD でサイズを確認して入力してください。");
+    }
+    render();
+  }
+  busy=true;
+  if(send)waiting=item;
+  say("result",send?"登録を依頼しています…":"サイズを確認しています…");render();
+  try{
+    xhr.open(send?"POST":"GET",send?"/menu2":"/"+item.id+".xml",true);
+    xhr.timeout=20000;
+    xhr.onload=function(){finish(xhr.status>=200 && xhr.status<300);};
+    xhr.onerror=xhr.ontimeout=xhr.onabort=function(){finish(false);};
+    xhr.setRequestHeader("X-Requested-With","XMLHttpRequest");
+    if(send)xhr.setRequestHeader("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
+    xhr.send(send?"text="+item.id+"&menu2=2":null);
+  }catch(error){finish(false);}
+}
+el("lookup").onclick=function(){request(rows[0],false);};
+el("send").onclick=function(){
+  var item=rows[0],left=capacity();
+  if(!item||!item.size||left===null||item.size>left||busy||waiting||!local)return;
+  if(confirm("この1件を PD にダウンロード登録しますか？\n"+(item.title||"ID のみ").slice(0,120)+"\n"+item.size+" bytes\n"+item.id))
+    request(item,true);
+};
+el("release").onclick=function(){
+  if(!waiting||busy)return;
+  if(confirm("PD で完了または登録解除を確認しましたか？\nOK で先頭を一覧から外します。PD 側の操作は行いません。\n未登録の場合は「未登録に戻す」を使ってください。")){
+    rows.shift();delete byID[waiting.id];waiting=null;say("result","");render();
+  }
+};
+el("retry").onclick=function(){
+  if(!waiting||busy)return;
+  if(confirm("PD に登録されていないことを確認済みですか？\nOK で再試行できるようにします。自動送信はしません。")){
+    waiting=null;say("result","再試行できます。");render();
+  }
+};
+render();
+}());
+</script>
+</body></html>
