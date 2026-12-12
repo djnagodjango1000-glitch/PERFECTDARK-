@@ -5,7 +5,7 @@ PERFECTDARKのブランチ
 
 Perfect Dark の Unity キャッシュ用に、Windows 上に一時的な RAM ドライブを作成する外部ツールです。PD 本体は含みません。
 
-**[Windows x64 版をダウンロード（ZIP）](https://github.com/djnagodjango1000-glitch/PERFECTDARK-/releases/download/v0.1.0/PD-Unity-RAM-win-x64.zip)** · [リリース情報](https://github.com/djnagodjango1000-glitch/PERFECTDARK-/releases/tag/v0.1.0) · [日本語の手順](unity-helper/README.ja.md)
+**[Windows x64 版をダウンロード（ZIP）](https://raw.githubusercontent.com/djnagodjango1000-glitch/PERFECTDARK-/v0.1.0/downloads/PD-Unity-RAM-win-x64.zip)** · [リリース情報](https://github.com/djnagodjango1000-glitch/PERFECTDARK-/releases/tag/v0.1.0) · [日本語の手順](unity-helper/README.ja.md)
 
 **ドライブを閉じると、未完了のダウンロードを含む RAM 内のデータがすべて消えます。** 通常のダウンロード先は変更せず、再開が必要なデータのない環境で試してください。
 
